@@ -1,0 +1,44 @@
+# NSE Swing Trader Cron Schedule
+# Server: AWS Mumbai (ap-south-1), timezone: IST (Asia/Kolkata)
+# User: nsetrader
+# Project: /home/nsetrader/projects/nse-swing-trader
+# Python: /home/nsetrader/projects/nse-swing-trader/.venv/bin/python
+
+# ┌───────────── minute (0-59)
+# │ ┌───────────── hour (0-23)
+# │ │ ┌───────────── day of month (1-31)
+# │ │ │ ┌───────────── month (1-12)
+# │ │ │ │ ┌───────────── day of week (0-6, 0=Sunday)
+# │ │ │ │ │
+
+# 4:00 PM IST Mon-Fri: Main daily trading run
+# - Fetches data, computes features, generates signals
+# - Places AMO orders for next day
+# - Sends daily Telegram summary
+0 16 * * 1-5  cd /home/nsetrader/projects/nse-swing-trader && .venv/bin/python scripts/daily_run.py >> logs/daily_run.log 2>&1
+
+# 9:30 AM IST Mon-Fri: Morning sync
+# - Checks which AMO orders filled at market open
+# - Places GTT stop-loss and target orders for new positions
+# - Sends morning status via Telegram
+30 9 * * 1-5  cd /home/nsetrader/projects/nse-swing-trader && .venv/bin/python scripts/morning_sync.py >> logs/morning_sync.log 2>&1
+
+# Every 6 hours: Health check
+# - Verifies Kite API connectivity
+# - Checks database integrity and data freshness
+# - Monitors disk space
+# - Sends health status if issues found
+0 */6 * * *   cd /home/nsetrader/projects/nse-swing-trader && .venv/bin/python -c "from src.monitoring.health_check import HealthChecker; HealthChecker().check_all()" >> logs/health_check.log 2>&1
+
+# Saturday 10 AM IST: Refresh stock universe
+# - Re-fetches NSE instruments
+# - Applies filters (price, turnover, listing age)
+# - Updates universe for next week's trading
+0 10 * * 6    cd /home/nsetrader/projects/nse-swing-trader && .venv/bin/python -c "from src.auth.kite_auth import KiteAuthenticator; from src.data.universe import UniverseSelector; kite=KiteAuthenticator().get_kite(); UniverseSelector(kite).refresh()" >> logs/universe.log 2>&1
+
+# 1st of every month at 5 PM IST: Retrain ML model
+# - Collects all historical features and labels
+# - Trains new XGBoost model
+# - Compares with previous model, only saves if better
+# - Sends training report via Telegram
+0 17 1 * *    cd /home/nsetrader/projects/nse-swing-trader && .venv/bin/python scripts/train_models.py >> logs/train_models.log 2>&1
